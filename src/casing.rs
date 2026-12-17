@@ -6,7 +6,8 @@
 //!
 //! - **delimiters** — any non-alphanumeric run (spaces, `_`, `-`, `.`, …);
 //! - **case changes** — a lowercase/digit followed by an uppercase
-//!   (`helloWorld` → `hello`, `World`);
+//!   (`helloWorld` → `hello`, `World`), except digits inside an acronym
+//!   (`H3C`, `B2B` stay whole);
 //! - **acronym ends** — an uppercase run whose last letter starts a new
 //!   lowercase word (`HTMLParser` → `HTML`, `Parser`).
 //!
@@ -37,10 +38,17 @@ pub fn split_words(input: &str) -> Vec<String> {
 
         if !current.is_empty() {
             let prev = chars[i - 1];
-            let case_change = (prev.is_lowercase() || prev.is_ascii_digit()) && c.is_uppercase();
-            let acronym_end = prev.is_uppercase()
-                && c.is_uppercase()
-                && chars.get(i + 1).is_some_and(|n| n.is_lowercase());
+            let next_is_lower = chars.get(i + 1).is_some_and(|n| n.is_lowercase());
+            // Digits inside an uppercase run (`H3C`, `B2B`) keep the acronym whole.
+            let upper_before_digits = current
+                .chars()
+                .rev()
+                .find(|ch| !ch.is_ascii_digit())
+                .is_some_and(char::is_uppercase);
+            let case_change = c.is_uppercase()
+                && (prev.is_lowercase()
+                    || (prev.is_ascii_digit() && (!upper_before_digits || next_is_lower)));
+            let acronym_end = prev.is_uppercase() && c.is_uppercase() && next_is_lower;
             if case_change || acronym_end {
                 words.push(std::mem::take(&mut current));
             }
@@ -352,6 +360,13 @@ mod tests {
     #[test]
     fn splits_digit_to_upper() {
         assert_eq!(split_words("version2Point"), ["version2", "Point"]);
+    }
+
+    #[test]
+    fn keeps_digit_acronyms_whole() {
+        assert_eq!(split_words("the H3C board"), ["the", "H3C", "board"]);
+        assert_eq!(split_words("B2B_sales"), ["B2B", "sales"]);
+        assert_eq!(split_words("MP3Player"), ["MP3", "Player"]);
     }
 
     #[test]
